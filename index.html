@@ -30,6 +30,10 @@ async function open_() {
   if (busy) return; busy = true;
   if (!key) { say("One tap needed", "Open the newest Intel Desk notification on this phone. After that, this page always finds the desk."); busy = false; return; }
   const [board, pass] = key.split(".");
+  if (Q.has("setup")) {                                             // the first tap: stay here, so it is this page that gets saved as the icon
+    say("Save this page as your icon", "Open your browser's menu (the three dots) and choose Add to Home screen. Delete any older Intel Desk icon. Then open the desk.", true); $("b").textContent = "Open the desk";
+    await new Promise(k => { $("b").onclick = k; }); $("b").textContent = "Try again"; say("Opening the desk…");
+  }
   for (let n = 0; ; n++) {
     const last = keep.get("desk-last"), u = await newest(board, pass);
     for (const x of new Set([u, last])) if (x && OK.test(x) && await answers(x)) { keep.set("desk-last", x); say("Opening the desk…"); location.replace(`${x}/?h=${pass}&door=1${go ? "#" + go : ""}`); await wait(12000); break; }
