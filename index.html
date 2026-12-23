@@ -1,8 +1,8 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer"><meta name="theme-color" content="#02040a">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer"><meta name="theme-color" content="#02040a">
 <title>Desk</title><link rel="icon" href="icon.png"><link rel="apple-touch-icon" href="icon.png"><link rel="manifest" href="manifest.json">
-<style>html,body{height:100%;margin:0}body{background:#02040a;color:#dceaf4;font:18px/1.5 system-ui,sans-serif;display:flex;align-items:center;justify-content:center;text-align:center}main{padding:28px;max-width:26em}img{width:84px;border-radius:20px}h1{font-size:22px;margin:18px 0 6px}p{color:#9db4c6;margin:0 0 18px}button{font:inherit;color:#02040a;background:#5fd8ee;border:0;border-radius:12px;padding:12px 26px}[hidden]{display:none}</style></head>
-<body><main><img src="icon.png" alt=""><h1 id="h" role="status">Opening the desk…</h1><p id="p"></p><button id="b" hidden>Try again</button></main>
+<style>html,body{height:100%;margin:0}body{background:#02040a;color:#dceaf4;font:18px/1.5 system-ui,sans-serif;display:flex;align-items:center;justify-content:center;text-align:center}main{padding:28px;max-width:26em}img{width:84px;border-radius:20px}h1{font-size:22px;margin:18px 0 6px}p{color:#9db4c6;margin:0 0 18px}button{font:inherit;color:#02040a;background:#5fd8ee;border:0;border-radius:12px;padding:12px 26px}[hidden]{display:none!important}iframe{position:fixed;inset:0;width:100%;height:100%;height:calc(100% - env(safe-area-inset-bottom));border:0;background:#02040a;opacity:0;pointer-events:none}iframe.on{opacity:1;pointer-events:auto}#tip{position:fixed;left:12px;right:12px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:2;display:flex;gap:10px;align-items:center;text-align:left;background:#0c2230;border:1px solid #2b6478;border-radius:14px;padding:10px 12px;font-size:15px}#tip span{flex:1}#tip button{padding:8px 14px}#tip #x{background:none;color:#9db4c6;padding:8px}</style></head>
+<body><main><img src="icon.png" alt=""><h1 id="h" role="status">Opening the desk…</h1><p id="p"></p><button id="b" hidden>Try again</button></main><div id="tip" hidden><span id="tt"></span><button id="i" hidden>Install</button><button id="x" aria-label="Close">✕</button></div>
 <script>
 // Finds a private desk whose address changes. This page holds no address and no key: the phone keeps its own, given once in the part after # (never sent to any server).
 const $ = i => document.getElementById(i), wait = ms => new Promise(k => setTimeout(k, ms)), OK = /^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/;
@@ -25,18 +25,32 @@ async function newest(board, pass) {
 }
 // does the desk really answer there? A picture from it must load; an error page doesn't count
 const answers = u => new Promise(k => { const i = new Image(), t = setTimeout(() => k(false), 9000); i.onload = () => { clearTimeout(t); k(true); }; i.onerror = () => { clearTimeout(t); k(false); }; i.referrerPolicy = "no-referrer"; i.src = u + "/icon-192.png"; });
+// the desk opens inside this page, full screen. A phone that doesn't allow that gets the desk's own page instead
+function inside(u, pass) {
+  const bad = JSON.parse(keep.get("desk-plain") || "[0,0]"); if (bad[0] > 1 && Date.now() - bad[1] < 864e5) return false;
+  return new Promise(k => {
+    const f = document.createElement("iframe"); f.title = "Intel Desk"; f.allow = "fullscreen; clipboard-write; autoplay"; f.referrerPolicy = "no-referrer";
+    const t = setTimeout(() => { removeEventListener("message", got); f.remove(); keep.set("desk-plain", JSON.stringify([bad[0] + 1, Date.now()])); k(false); }, 15000);
+    function got(e) { if (e.source !== f.contentWindow || !OK.test(e.origin)) return; if (e.data !== "desk-live") return;
+      clearTimeout(t); f.classList.add("on"); document.querySelector("main").hidden = true; keep.set("desk-plain", "[0,0]"); keep.set("desk-last", e.origin); tip(); k(true); }
+    addEventListener("message", got); f.src = `${u}/?h=${pass}&door=1&app=1${go ? "#" + go : ""}`; document.body.append(f);
+  });
+}
+// one small line, once: how to keep it as an app
+let ASK = null; addEventListener("beforeinstallprompt", e => { e.preventDefault(); ASK = e; if (!$("tip").hidden) $("i").hidden = false; });
+function tip() {
+  if (matchMedia("(display-mode: standalone)").matches || keep.get("desk-tip")) return;
+  $("tt").textContent = "Keep this as an app: browser menu (⋮), then Add to Home screen."; $("i").hidden = !ASK; $("tip").hidden = false;
+  $("x").onclick = () => { $("tip").hidden = true; keep.set("desk-tip", "1"); }; $("i").onclick = () => { ASK.prompt(); $("x").onclick(); };
+}
 let busy = false;
 async function open_() {
   if (busy) return; busy = true;
   if (!key) { say("One tap needed", "Open the newest Intel Desk notification on this phone. After that, this page always finds the desk."); busy = false; return; }
   const [board, pass] = key.split(".");
-  if (Q.has("setup")) {                                             // the first tap: stay here, so it is this page that gets saved as the icon
-    say("Save this page as your icon", "Open your browser's menu (the three dots) and choose Add to Home screen. Delete any older Intel Desk icon. Then open the desk.", true); $("b").textContent = "Open the desk";
-    await new Promise(k => { $("b").onclick = k; }); $("b").textContent = "Try again"; say("Opening the desk…");
-  }
   for (let n = 0; ; n++) {
     const last = keep.get("desk-last"), u = await newest(board, pass);
-    for (const x of new Set([u, last])) if (x && OK.test(x) && await answers(x)) { keep.set("desk-last", x); say("Opening the desk…"); location.replace(`${x}/?h=${pass}&door=1${go ? "#" + go : ""}`); await wait(12000); break; }
+    for (const x of new Set([u, last])) if (x && OK.test(x) && await answers(x)) { keep.set("desk-last", x); say("Opening the desk…"); if (await inside(x, pass)) return; location.replace(`${x}/?h=${pass}&door=1${go ? "#" + go : ""}`); await wait(12000); break; }
     say(navigator.onLine === false ? "This phone has no internet" : "Your PC isn't answering yet", "It may be off or restarting. This page keeps trying and opens the desk by itself.", true);
     await Promise.race([wait(Math.min(15000, 3000 + n * 2000)), new Promise(k => { $("b").onclick = () => { say("Trying again…"); k(); }; })]);
     while (document.hidden) await wait(500);
