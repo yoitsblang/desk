@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer"><meta name="theme-color" content="#02040a">
+<title>Desk</title><link rel="icon" href="icon.png"><link rel="apple-touch-icon" href="icon.png"><link rel="manifest" href="manifest.json">
+<style>html,body{height:100%;margin:0}body{background:#02040a;color:#dceaf4;font:18px/1.5 system-ui,sans-serif;display:flex;align-items:center;justify-content:center;text-align:center}main{padding:28px;max-width:26em}img{width:84px;border-radius:20px}h1{font-size:22px;margin:18px 0 6px}p{color:#9db4c6;margin:0 0 18px}button{font:inherit;color:#02040a;background:#5fd8ee;border:0;border-radius:12px;padding:12px 26px}[hidden]{display:none}</style></head>
+<body><main><img src="icon.png" alt=""><h1 id="h" role="status">Opening the desk…</h1><p id="p"></p><button id="b" hidden>Try again</button></main>
+<script>
+// Finds a private desk whose address changes. This page holds no address and no key: the phone keeps its own, given once in the part after # (never sent to any server).
+const $ = i => document.getElementById(i), wait = ms => new Promise(k => setTimeout(k, ms)), OK = /^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/;
+const keep = {get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} }};
+const say = (h, p = "", b = false) => { $("h").textContent = h; $("p").textContent = p; $("b").hidden = !b; };
+const Q = new URLSearchParams(location.hash.slice(1)); let key = keep.get("desk-key"), go = Q.get("go") || "";
+if (/^desk-[0-9a-f]{32}\.[0-9a-f]{40}$/.test(Q.get("k") || "")) { key = Q.get("k"); keep.set("desk-key", key); }
+if (location.hash) history.replaceState(null, "", location.pathname);
+// the newest address on the notice board that carries a valid signature
+async function newest(board, pass) {
+  const c = new AbortController(), t = setTimeout(() => c.abort(), 9000), enc = new TextEncoder();
+  try {
+    const r = await fetch(`https://ntfy.sh/${board}/json?poll=1&since=12h`, {cache: "no-store", signal: c.signal}); if (!r.ok) return null;
+    const mac = await crypto.subtle.importKey("raw", enc.encode(pass), {name: "HMAC", hash: "SHA-256"}, false, ["sign"]); let best = null;
+    for (const l of (await r.text()).trim().split("\n")) try {
+      const m = JSON.parse(JSON.parse(l).message), s = [...new Uint8Array(await crypto.subtle.sign("HMAC", mac, enc.encode(m.u + "|" + m.t)))].map(x => x.toString(16).padStart(2, "0")).join("");
+      if (s === m.s && OK.test(m.u) && (!best || +m.t > +best.t)) best = m; } catch {}
+    return best && best.u;
+  } catch { return null; } finally { clearTimeout(t); }
+}
+// does the desk really answer there? A picture from it must load; an error page doesn't count
+const answers = u => new Promise(k => { const i = new Image(), t = setTimeout(() => k(false), 9000); i.onload = () => { clearTimeout(t); k(true); }; i.onerror = () => { clearTimeout(t); k(false); }; i.referrerPolicy = "no-referrer"; i.src = u + "/icon-192.png"; });
+let busy = false;
+async function open_() {
+  if (busy) return; busy = true;
+  if (!key) { say("One tap needed", "Open the newest Intel Desk notification on this phone. After that, this page always finds the desk."); busy = false; return; }
+  const [board, pass] = key.split(".");
+  for (let n = 0; ; n++) {
+    const last = keep.get("desk-last"), u = await newest(board, pass);
+    for (const x of new Set([u, last])) if (x && OK.test(x) && await answers(x)) { keep.set("desk-last", x); say("Opening the desk…"); location.replace(`${x}/?h=${pass}&door=1${go ? "#" + go : ""}`); await wait(12000); break; }
+    say(navigator.onLine === false ? "This phone has no internet" : "Your PC isn't answering yet", "It may be off or restarting. This page keeps trying and opens the desk by itself.", true);
+    await Promise.race([wait(Math.min(15000, 3000 + n * 2000)), new Promise(k => { $("b").onclick = () => { say("Trying again…"); k(); }; })]);
+    while (document.hidden) await wait(500);
+  }
+}
+addEventListener("pageshow", e => { if (e.persisted) location.reload(); });          // coming back with the back button: look again
+addEventListener("hashchange", () => location.reload());                         // a notification tapped while this page is already open
+open_();
+</script></body></html>
