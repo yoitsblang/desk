@@ -39,9 +39,13 @@ function inside(u, pass) {
 // one small line, once: how to keep it as an app
 let ASK = null; addEventListener("beforeinstallprompt", e => { e.preventDefault(); ASK = e; if (!$("tip").hidden) $("i").hidden = false; });
 function tip() {
-  if (matchMedia("(display-mode: standalone)").matches || keep.get("desk-tip")) return;
-  $("tt").textContent = "Keep this as an app: browser menu (⋮), then Add to Home screen."; $("i").hidden = !ASK; $("tip").hidden = false;
-  $("x").onclick = () => { $("tip").hidden = true; keep.set("desk-tip", "1"); }; $("i").onclick = () => { ASK.prompt(); $("x").onclick(); };
+  const done = () => { $("tip").hidden = true; keep.set("desk-tip2", "1"); }, other = /Android/.test(navigator.userAgent) && /Firefox/.test(navigator.userAgent), nochrome = Q.has("nochrome");
+  if (matchMedia("(display-mode: standalone)").matches || (keep.get("desk-tip2") && !Q.has("install") && !nochrome)) return;
+  // Firefox gives a page no install button. Chrome does, so there the button opens this page in Chrome, signed in
+  $("tt").textContent = nochrome ? "To install: tap ⋮, then Add to Home screen." : other ? "Get the app. This opens Chrome, which can install it." : "Get the app: tap Install. No button? Tap ⋮, then Add to Home screen.";
+  $("i").hidden = nochrome || !(ASK || other); $("tip").hidden = false; $("x").onclick = done; addEventListener("appinstalled", done);
+  $("i").onclick = () => { if (ASK) { ASK.prompt(); ASK.userChoice.then(c => c.outcome === "accepted" && done()); return; }
+    location.href = `intent://yoitsblang.github.io/desk/#k=${key}&install=1#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent("https://yoitsblang.github.io/desk/#nochrome=1")};end`; };
 }
 let busy = false;
 async function open_() {
