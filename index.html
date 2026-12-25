@@ -31,10 +31,32 @@ function inside(u, pass) {
   return new Promise(k => {
     const f = document.createElement("iframe"); f.title = "Intel Desk"; f.allow = "fullscreen; clipboard-write; autoplay"; f.referrerPolicy = "no-referrer";
     const t = setTimeout(() => { removeEventListener("message", got); f.remove(); keep.set("desk-plain", JSON.stringify([bad[0] + 1, Date.now()])); k(false); }, 15000);
-    function got(e) { if (e.source !== f.contentWindow || !OK.test(e.origin)) return; if (e.data !== "desk-live") return;
-      clearTimeout(t); f.classList.add("on"); document.querySelector("main").hidden = true; keep.set("desk-plain", "[0,0]"); keep.set("desk-last", e.origin); tip(); k(true); }
+    function got(e) { if (e.source !== f.contentWindow || !OK.test(e.origin)) return; if (e.data && e.data.desk) return fromDesk(e.data); if (e.data !== "desk-live") return;
+      FR = {w: f.contentWindow, o: e.origin}; go = ""; clearTimeout(t); f.classList.add("on"); document.querySelector("main").hidden = true; keep.set("desk-plain", "[0,0]"); keep.set("desk-last", e.origin); tip(); k(true); }
     addEventListener("message", got); f.src = `${u}/?h=${pass}&door=1&app=1${go ? "#" + go : ""}`; document.body.append(f);
   });
+}
+// alerts from the app itself. The desk hands over its public sender key, this page asks the phone, and the phone's push address goes straight back to the desk
+let FR = null, PUB = ""; const app = () => matchMedia("(display-mode: standalone)").matches, can = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const REG = can ? navigator.serviceWorker.register("sw.js").catch(() => null) : null, tell = m => FR && FR.w.postMessage(m, FR.o);
+if (can) navigator.serviceWorker.addEventListener("message", e => { if (e.data && "go" in e.data) FR ? e.data.go && tell({desk: "go", go: e.data.go}) : go = e.data.go; });
+function fromDesk(m) {
+  if (m.desk === "push-key" && typeof m.pub === "string") { PUB = m.pub; alerts(false); }
+  if (m.desk === "push-ask") alerts(true);
+}
+async function subscribe() {
+  if (!await REG) throw Error("no worker"); const reg = await navigator.serviceWorker.ready, k = Uint8Array.from(atob(PUB.replace(/-/g, "+").replace(/_/g, "/") + "="), c => c.charCodeAt(0)); let s = await reg.pushManager.getSubscription();
+  const o = s && s.options && s.options.applicationServerKey; if (o && new Uint8Array(o).join() !== k.join()) { await s.unsubscribe(); s = null; }
+  if (!s) s = await reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: k}); tell({desk: "push-sub", sub: s.toJSON()});
+}
+function bar(text, label, act, shut) { $("tt").textContent = text; $("i").textContent = label; $("i").hidden = !act; $("i").onclick = act; $("x").onclick = () => { $("tip").hidden = true; shut && shut(); }; $("tip").hidden = false; }
+async function alerts(asked) {
+  if (!PUB) return; if (!can) { if (asked) bar("This browser can't show alerts from the app. Open the installed app instead.", "", null); return; }
+  const fail = e => { tell({desk: "push-fail", why: String(e && e.message || e).slice(0, 120)}); if (asked) bar("Couldn't turn alerts on. Try again in a minute.", "Try again", () => alerts(true)); };
+  if (Notification.permission === "granted") { try { await subscribe(); if (asked) bar("Alerts are on for this app.", "", null); } catch (e) { fail(e); } return; }
+  if (Notification.permission === "denied") { if (asked) bar("Alerts are blocked. Hold the app's icon, tap App info, then Notifications, and allow them.", "", null); return; }
+  if (!asked && (!app() || keep.get("desk-alerts-no"))) return;
+  bar("Get alerts from this app, colored by how much they matter.", "Turn on", async () => { asked = true; const p = await Notification.requestPermission(); $("tip").hidden = true; if (p === "granted") try { await subscribe(); } catch (e) { fail(e); } else if (p === "denied") alerts(true); }, () => keep.set("desk-alerts-no", "1"));
 }
 // one small line, once: how to keep it as an app
 let ASK = null; addEventListener("beforeinstallprompt", e => { e.preventDefault(); ASK = e; if (!$("tip").hidden) $("i").hidden = false; });
@@ -43,7 +65,7 @@ function tip() {
   if (matchMedia("(display-mode: standalone)").matches || (keep.get("desk-tip2") && !Q.has("install") && !nochrome)) return;
   // Firefox gives a page no install button. Chrome does, so there the button opens this page in Chrome, signed in
   $("tt").textContent = nochrome ? "To install: tap ⋮, then Add to Home screen." : other ? "Get the app. This opens Chrome, which can install it." : "Get the app: tap Install. No button? Tap ⋮, then Add to Home screen.";
-  $("i").hidden = nochrome || !(ASK || other); $("tip").hidden = false; $("x").onclick = done; addEventListener("appinstalled", done);
+  $("i").textContent = "Install"; $("i").hidden = nochrome || !(ASK || other); $("tip").hidden = false; $("x").onclick = done; addEventListener("appinstalled", done);
   $("i").onclick = () => { if (ASK) { ASK.prompt(); ASK.userChoice.then(c => c.outcome === "accepted" && done()); return; }
     location.href = `intent://yoitsblang.github.io/desk/#k=${key}&install=1#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=${encodeURIComponent("https://yoitsblang.github.io/desk/#nochrome=1")};end`; };
 }
